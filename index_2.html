@@ -1,0 +1,770 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>DermAI — Skin Lesion Analysis</title>
+  <style>
+    :root{
+      --bg:#fbf7f2; --card:#fffaf6; --muted:#7b6f6a; --accent:#c9a7a7; --accent-2:#b6d8c1;
+      --border: rgba(0,0,0,0.06);
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial;
+    }
+    *{box-sizing:border-box}
+    body{margin:0;background:var(--bg);color:#2b2b2b}
+    .container{max-width:980px;margin:28px auto;padding:18px}
+    header{display:flex;justify-content:space-between;align-items:center;padding:10px 14px;background:linear-gradient(90deg,var(--card),#fff);border-radius:10px;border:1px solid var(--border);box-shadow:0 4px 14px rgba(15,15,15,0.03)}
+    .brand{display:flex;gap:12px;align-items:center}
+    .logo{width:44px;height:44px;border-radius:8px;background:linear-gradient(135deg,var(--accent),var(--accent-2));display:flex;align-items:center;justify-content:center;color:#fff;font-weight:700}
+    nav{display:flex;gap:8px;align-items:center}
+    nav button{background:transparent;border:1px solid transparent;padding:8px 10px;border-radius:8px;cursor:pointer}
+    nav button:hover{background:#fff;box-shadow:0 2px 6px rgba(0,0,0,0.04)}
+    .card{background:var(--card);padding:16px;border-radius:10px;margin-top:14px;border:1px solid var(--border)}
+    h1,h2{margin:0 0 8px 0}
+    .muted{color:var(--muted);font-size:0.95rem}
+    .flex{display:flex;gap:12px;align-items:center}
+    .col{display:flex;flex-direction:column;gap:8px}
+    input[type=file]{padding:8px}
+    img.preview{max-width:220px;max-height:220px;border-radius:8px;border:1px solid var(--border);object-fit:cover}
+    .btn{background:#fff;border:1px solid var(--border);padding:8px 12px;border-radius:8px;cursor:pointer;transition:all 0.2s ease}
+    .btn:hover{transform:translateY(-1px);box-shadow:0 4px 8px rgba(0,0,0,0.1)}
+    .btn.primary{background:linear-gradient(90deg,var(--accent-2),var(--accent));color:#fff;border:none}
+    .btn.primary:hover{transform:translateY(-1px);box-shadow:0 6px 12px rgba(201,167,167,0.3)}
+    .btn:disabled{opacity:0.6;cursor:not-allowed;transform:none !important}
+    .small{font-size:0.9rem}
+    .results-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}
+    .result-card{display:flex;gap:12px;padding:10px;border-radius:8px;border:1px solid var(--border);background:#fff}
+    .result-card img{width:96px;height:96px;border-radius:6px;object-fit:cover}
+    footer{margin-top:18px;text-align:center;color:var(--muted);font-size:0.9rem}
+    label{font-size:0.9rem}
+    .hidden{display:none}
+    .field{padding:8px;border-radius:8px;border:1px solid var(--border);background:transparent}
+    .list{display:flex;flex-direction:column;gap:8px}
+    .badge{background:var(--accent);color:white;padding:4px 8px;border-radius:999px;font-size:0.8rem}
+    
+    /* Loading and status styles */
+    .loading{display:inline-block;width:20px;height:20px;border:3px solid #f3f3f3;border-top:3px solid var(--accent);border-radius:50%;animation:spin 1s linear infinite}
+    @keyframes spin{0%{transform:rotate(0deg)}100%{transform:rotate(360deg)}}
+    .status-message{padding:10px;border-radius:6px;margin:10px 0}
+    .status-success{background:#d4edda;color:#155724;border:1px solid #c3e6cb}
+    .status-error{background:#f8d7da;color:#721c24;border:1px solid #f5c6cb}
+    .status-warning{background:#fff3cd;color:#856404;border:1px solid #ffeaa7}
+    .status-info{background:#d1ecf1;color:#0c5460;border:1px solid #bee5eb}
+    
+    /* Results styling */
+    .confidence-bar{height:8px;background:#e9ecef;border-radius:4px;overflow:hidden;margin:4px 0}
+    .confidence-fill{height:100%;background:linear-gradient(90deg,var(--accent-2),var(--accent));border-radius:4px}
+    .prediction-item{padding:8px;border-radius:6px;border:1px solid var(--border);margin:4px 0}
+    .prediction-primary{background:#f8f9fa;border-left:4px solid var(--accent-2)}
+    
+    /* Debug info */
+    .debug-info{background:#f8f9fa;padding:10px;border-radius:6px;border:1px solid var(--border);font-family:monospace;font-size:0.8em;margin-top:10px}
+    .debug-toggle{background:none;border:none;color:var(--muted);cursor:pointer;font-size:0.8em;text-decoration:underline}
+    
+    @media (max-width:620px){.container{padding:12px}.brand .title{display:none}}
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div class="brand">
+        <div class="logo">D</div>
+        <div>
+          <div style="font-size:25px; color:#0b4f6c; font-weight:700;">DermAI</div>
+          <div class="muted small">AI-Powered Skin Lesion Analysis</div>
+        </div>
+      </div>
+      <nav>
+        <button class="btn" data-route="home">Home</button>
+        <button class="btn" data-route="upload">Analyze</button>
+        <button class="btn" data-route="results">Results <span id="resultsCount" class="badge" style="margin-left:8px;display:inline-block">0</span></button>
+        <button class="btn" id="loginBtn">Log in / Register</button>
+      </nav>
+    </header>
+
+    <main>
+      <section id="home" class="page">
+        <div style="text-align:center; margin-bottom:30px;">
+          <h2 style="font-size:30px; color:#0b4f6c; font-weight:700;">Advanced Skin Lesion Analysis</h2>
+          <p style="font-size:18px; color:#333; max-width:700px; margin:10px auto;">
+            Upload images of skin lesions for AI-powered analysis using our ensemble of deep learning models. 
+            Get instant insights about potential conditions with confidence scores.
+          </p>
+          <button class="btn primary" data-route="upload" style="margin-top:20px; padding:12px 24px;">
+            Start Analysis
+          </button>
+        </div>
+        
+        <div class="card">
+          <h3>How It Works</h3>
+          <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:20px; margin-top:15px;">
+            <div style="text-align:center;">
+              <div style="background:var(--accent-2); color:white; width:50px;height:50px; border-radius:50%; display:flex;align-items:center;justify-content:center; margin:0 auto 10px; font-weight:bold;">1</div>
+              <h4>Upload Image</h4>
+              <p class="muted small">Take a clear photo of the skin lesion</p>
+            </div>
+            <div style="text-align:center;">
+              <div style="background:var(--accent-2); color:white; width:50px;height:50px; border-radius:50%; display:flex;align-items:center;justify-content:center; margin:0 auto 10px; font-weight:bold;">2</div>
+              <h4>AI Analysis</h4>
+              <p class="muted small">Our ensemble models analyze the image</p>
+            </div>
+            <div style="text-align:center;">
+              <div style="background:var(--accent-2); color:white; width:50px;height:50px; border-radius:50%; display:flex;align-items:center;justify-content:center; margin:0 auto 10px; font-weight:bold;">3</div>
+              <h4>Get Results</h4>
+              <p class="muted small">Receive detailed analysis with confidence scores</p>
+            </div>
+          </div>
+        </div>
+        
+        <div class="card">
+          <h3>Supported Conditions</h3>
+          <p class="muted">Our AI can identify 7 common skin conditions:</p>
+          <ul style="columns:2; margin:10px 0;">
+            <li>Melanocytic nevus (nv)</li>
+            <li>Melanoma (mel)</li>
+            <li>Benign keratosis-like lesion (bkl)</li>
+            <li>Basal cell carcinoma (bcc)</li>
+            <li>Actinic keratosis / intraepithelial carcinoma (akiec)</li>
+            <li>Vascular lesion (vasc)</li>
+            <li>Dermatofibroma (df)</li>
+          </ul>
+        </div>
+      </section>
+
+      <section id="upload" class="card hidden">
+        <h2>Analyze Skin Lesion</h2>
+        <form id="uploadForm" class="col">
+          <label for="fileInput">Select an image of skin lesion:</label>
+          <input type="file" id="fileInput" accept="image/*" />
+          <div id="previewWrap" class="flex" style="align-items:flex-start; margin:15px 0;"></div>
+          
+          <div id="analysisStatus"></div>
+          
+          <div style="display:flex;gap:8px; margin-top:15px;">
+            <button type="button" id="analyzeBtn" class="btn primary">Analyze Image</button>
+            <button type="button" id="clearBtn" class="btn">Clear</button>
+            <button type="button" id="testDifferentImages" class="btn" style="margin-left:auto;">Test with Sample Images</button>
+          </div>
+          
+          <div id="uploadNotice" class="muted small" style="margin-top:15px;">
+            <strong>Note:</strong> This AI analysis is for educational purposes only and not a medical diagnosis. 
+            Always consult a healthcare professional for medical advice.
+          </div>
+        </form>
+        
+        <div id="resultsSection" class="hidden">
+          <div style="display:flex; justify-content:space-between; align-items:center;">
+            <h3>Analysis Results</h3>
+            <button class="debug-toggle" id="toggleDebug">Show Debug Info</button>
+          </div>
+          <div id="predictionResults"></div>
+          <div id="debugInfo" class="debug-info hidden"></div>
+        </div>
+      </section>
+
+      <section id="results" class="card hidden">
+        <h2>Previous Analyses</h2>
+        <div id="resultsList" class="results-grid"></div>
+      </section>
+
+      <section id="login" class="page hidden">
+        <div class="card">
+          <h2>Log in / Register</h2>
+          <div style="display:flex;gap:8px;flex-direction:column;max-width:360px">
+            <input id="emailInput" class="field" placeholder="Enter email (demo)" />
+            <div style="display:flex;gap:8px">
+              <button id="loginSubmit" class="btn primary">Log in</button>
+              <button id="loginBack" class="btn">Cancel</button>
+            </div>
+            <div class="muted small">Local-only demo authentication</div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      © 2025 DermAI • AI-Powered Skin Analysis • Not a Medical Device
+    </footer>
+  </div>
+
+  <script>
+    // Keys
+    const KEYS = { RESULTS: 'derm_html_results', USER: 'derm_html_user' };
+
+    // Utilities
+    function uid(){ return Math.random().toString(36).slice(2,9); }
+    
+    function readAsDataURL(file){
+      return new Promise((res, rej)=>{
+        const r = new FileReader(); r.onerror = rej; r.onload = ()=>res(r.result); r.readAsDataURL(file);
+      })
+    }
+
+    function save(key, val) {
+      try {
+        // Only store minimal data to avoid quota issues
+        if (key === KEYS.RESULTS && Array.isArray(val)) {
+          // Limit to 10 most recent results and remove image data from older ones
+          const limitedResults = val.slice(0, 10).map((result, index) => {
+            if (index > 2) {
+              // For older results, remove the base64 image to save space
+              const { image, ...resultWithoutImage } = result;
+              return resultWithoutImage;
+            }
+            return result;
+          });
+          localStorage.setItem(key, JSON.stringify(limitedResults));
+        } else {
+          localStorage.setItem(key, JSON.stringify(val));
+        }
+        return true;
+      } catch (e) {
+        console.error('Storage error:', e);
+        return false;
+      }
+    }
+
+    function load(key, fallback) {
+      try {
+        const item = localStorage.getItem(key);
+        return item ? JSON.parse(item) : fallback;
+      } catch(e) {
+        return fallback;
+      }
+    }
+
+    // Backend API call with detailed debugging
+    async function analyzeWithMetaLearner(base64, debug = false) {
+      try {
+        if (debug) {
+          console.log('Sending request to backend...');
+          console.log('Image data length:', base64.length);
+          console.log('Image preview:', base64.substring(0, 100) + '...');
+        }
+
+        const startTime = Date.now();
+        const res = await fetch("http://127.0.0.1:5000/api/analyze", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ image: base64 })
+        });
+        
+        const responseTime = Date.now() - startTime;
+        
+        if (!res.ok) {
+          let errorText = await res.text();
+          try {
+            const errorJson = JSON.parse(errorText);
+            errorText = errorJson.error || errorJson.details || JSON.stringify(errorJson);
+          } catch(e) {}
+          
+          if (debug) {
+            console.error('Server error:', { status: res.status, statusText: res.statusText, error: errorText });
+          }
+          throw new Error(errorText || `Server error: ${res.status} ${res.statusText}`);
+        }
+        
+        const result = await res.json();
+        
+        if (debug) {
+          console.log('Backend response:', result);
+          console.log('Response time:', responseTime + 'ms');
+        }
+        
+        if (result.error) {
+          throw new Error(result.error);
+        }
+        
+        // Validate response structure
+        if (!result.primary_prediction && !result.label) {
+          throw new Error("Invalid response format from server");
+        }
+        
+        return result;
+      } catch (error) {
+        if (error.name === 'TypeError' && error.message.includes('fetch')) {
+          throw new Error("Cannot connect to analysis server. Please make sure the backend is running on http://127.0.0.1:5000");
+        }
+        throw error;
+      }
+    }
+
+    // App state
+    let results = load(KEYS.RESULTS, []);
+    let user = load(KEYS.USER, null);
+
+    // DOM refs
+    const routes = ['home','upload','results','login'];
+    function $id(id){ return document.getElementById(id); }
+
+    function setRoute(name){
+      routes.forEach(r=>{ 
+        const el = $id(r); 
+        if(el) el.classList.toggle('hidden', r !== name); 
+      });
+      $id('loginBtn').textContent = user ? (user.email + ' — Log out') : 'Log in / Register';
+      if(name === 'results') renderResults();
+      if(name === 'upload') resetAnalysisUI();
+    }
+
+    function resetAnalysisUI() {
+      $id('resultsSection').classList.add('hidden');
+      $id('analysisStatus').innerHTML = '';
+      $id('predictionResults').innerHTML = '';
+      $id('debugInfo').classList.add('hidden');
+      $id('debugInfo').innerHTML = '';
+    }
+
+    function showStatus(message, type = 'info') {
+      const statusEl = $id('analysisStatus');
+      statusEl.innerHTML = `<div class="status-${type} status-message">${message}</div>`;
+    }
+
+    function showLoading(message = 'Analyzing...') {
+      showStatus(`<div class="flex"><div class="loading"></div><span style="margin-left:10px">${message}</span></div>`, 'info');
+    }
+
+    // Init nav buttons
+    document.querySelectorAll('nav button[data-route], .btn[data-route]').forEach(b=>{
+      b.addEventListener('click', ()=> setRoute(b.dataset.route));
+    });
+
+    function updateResultsCount(){ 
+      $id('resultsCount').textContent = results.length; 
+    }
+
+    // Upload handlers
+    const fileInput = $id('fileInput');
+    const previewWrap = $id('previewWrap');
+    let currentPreview = null;
+
+    fileInput.addEventListener('change', async (e)=>{
+      const f = e.target.files?.[0]; 
+      if(!f) return; 
+      
+      if (!f.type.startsWith('image/')) {
+        showStatus('Please select an image file (JPEG, PNG, etc.)', 'error');
+        return;
+      }
+      
+      try {
+        const data = await readAsDataURL(f);
+        currentPreview = data; 
+        renderPreview(data);
+        showStatus('Image ready for analysis', 'success');
+        $id('resultsSection').classList.add('hidden');
+      } catch (error) {
+        showStatus('Error loading image: ' + error.message, 'error');
+      }
+    });
+
+    function renderPreview(data){ 
+      previewWrap.innerHTML = '';
+      const img = document.createElement('img'); 
+      img.src = data; 
+      img.className = 'preview';
+      const meta = document.createElement('div'); 
+      meta.className='col'; 
+      meta.innerHTML = '<div class="muted small">Image Preview</div>';
+      previewWrap.appendChild(img); 
+      previewWrap.appendChild(meta);
+    }
+
+    $id('clearBtn').addEventListener('click', ()=>{ 
+      fileInput.value = ''; 
+      previewWrap.innerHTML=''; 
+      currentPreview = null; 
+      resetAnalysisUI();
+      showStatus('Image cleared', 'info');
+    });
+
+    // Debug toggle
+    $id('toggleDebug').addEventListener('click', ()=>{
+      const debugEl = $id('debugInfo');
+      debugEl.classList.toggle('hidden');
+      $id('toggleDebug').textContent = debugEl.classList.contains('hidden') ? 'Show Debug Info' : 'Hide Debug Info';
+    });
+
+    // Test with different images
+    $id('testDifferentImages').addEventListener('click', async ()=>{
+      showStatus('Testing with different sample patterns...', 'info');
+      
+      // Create different test images programmatically
+      const testCases = [
+        { name: 'Dark circular lesion', color: '#8B4513' },
+        { name: 'Light irregular lesion', color: '#F5DEB3' },
+        { name: 'Red vascular pattern', color: '#DC143C' },
+        { name: 'Brown macular lesion', color: '#A0522D' }
+      ];
+      
+      for (const testCase of testCases) {
+        const canvas = document.createElement('canvas');
+        canvas.width = 224;
+        canvas.height = 224;
+        const ctx = canvas.getContext('2d');
+        
+        // Draw different patterns for each test case
+        ctx.fillStyle = '#F0F0F0'; // skin background
+        ctx.fillRect(0, 0, 224, 224);
+        
+        // Draw different lesion patterns
+        ctx.fillStyle = testCase.color;
+        if (testCase.name.includes('circular')) {
+          ctx.beginPath();
+          ctx.arc(112, 112, 40, 0, 2 * Math.PI);
+          ctx.fill();
+        } else if (testCase.name.includes('irregular')) {
+          ctx.beginPath();
+          ctx.moveTo(80, 80);
+          ctx.lineTo(140, 70);
+          ctx.lineTo(160, 120);
+          ctx.lineTo(130, 160);
+          ctx.lineTo(70, 140);
+          ctx.closePath();
+          ctx.fill();
+        } else if (testCase.name.includes('vascular')) {
+          // Dot pattern for vascular
+          for (let i = 0; i < 50; i++) {
+            const x = 60 + Math.random() * 100;
+            const y = 60 + Math.random() * 100;
+            const radius = 2 + Math.random() * 4;
+            ctx.beginPath();
+            ctx.arc(x, y, radius, 0, 2 * Math.PI);
+            ctx.fill();
+          }
+        } else {
+          // Simple oval for macular
+          ctx.beginPath();
+          ctx.ellipse(112, 112, 50, 30, 0, 0, 2 * Math.PI);
+          ctx.fill();
+        }
+        
+        const testImage = canvas.toDataURL('image/jpeg');
+        
+        try {
+          showStatus(`Testing: ${testCase.name}...`, 'info');
+          const analysis = await analyzeWithMetaLearner(testImage, true);
+          
+          console.log(`Test result for ${testCase.name}:`, analysis.primary_prediction);
+          
+          if (analysis.prediction_source === 'fallback_mode') {
+            showStatus(`⚠️ Backend is using FALLBACK MODE for all images. Check backend models.`, 'error');
+            break;
+          }
+          
+          await new Promise(resolve => setTimeout(resolve, 1000)); // Delay between tests
+        } catch (error) {
+          console.error(`Test failed for ${testCase.name}:`, error);
+        }
+      }
+      
+      showStatus('Test sequence completed. Check console for details.', 'info');
+    });
+
+    $id('analyzeBtn').addEventListener('click', async ()=>{
+      if(!currentPreview) {
+        showStatus('Please select an image first.', 'error');
+        return;
+      }
+      
+      const analyzeBtn = $id('analyzeBtn');
+      analyzeBtn.disabled = true; 
+      analyzeBtn.innerHTML = '<div class="loading"></div> Analyzing...';
+      
+      try {
+        showLoading('Processing image with AI models...');
+        
+        const analysis = await analyzeWithMetaLearner(currentPreview, true);
+        
+        // Store minimal result data
+        const entry = { 
+          id: uid(), 
+          // Don't store image to save space - we can't display it anyway without quota issues
+          analysis, 
+          date: new Date().toISOString(), 
+          uploadedBy: user?.email || 'guest' 
+        };
+        
+        results.unshift(entry);
+        if (results.length > 10) {
+          results = results.slice(0, 10);
+        }
+        
+        save(KEYS.RESULTS, results);
+        updateResultsCount();
+        
+        // Display results with debug info
+        displayAnalysisResults(analysis);
+        $id('resultsSection').classList.remove('hidden');
+        showStatus('Analysis completed successfully!', 'success');
+        
+        // Show debug info
+        const debugInfo = {
+          responseTime: 'logged in console',
+          predictionSource: analysis.prediction_source,
+          modelsUsed: analysis.models_used,
+          backendStatus: analysis.system_status || 'unknown',
+          rawResponse: analysis
+        };
+        
+        $id('debugInfo').innerHTML = `
+          <strong>Debug Information:</strong><br>
+          <pre>${JSON.stringify(debugInfo, null, 2)}</pre>
+        `;
+        
+      } catch(err) {
+        console.error('Analysis error:', err);
+        showStatus('Analysis failed: ' + (err.message || err), 'error');
+      } finally {
+        analyzeBtn.disabled = false; 
+        analyzeBtn.textContent = 'Analyze Image';
+      }
+    });
+
+    function displayAnalysisResults(analysis) {
+      const resultsEl = $id('predictionResults');
+      resultsEl.innerHTML = '';
+      
+      const primary = analysis.primary_prediction || analysis;
+      const topPredictions = analysis.top_predictions || [];
+      const allProbabilities = analysis.all_probabilities || {};
+      
+      let html = '';
+      
+      // Check if we're in fallback mode
+      if (analysis.prediction_source === 'fallback_mode') {
+        html += `<div class="status-error status-message">
+                  <strong>⚠️ FALLBACK MODE DETECTED</strong><br>
+                  The backend is not using AI models. All images will get similar results.<br>
+                  <strong>Problem:</strong> Base models failed to load or backend has issues.
+                </div>`;
+      }
+      
+      html += `
+        <div class="prediction-item prediction-primary">
+          <div style="font-size:1.2em; font-weight:bold; margin-bottom:8px;">${primary.label || 'Unknown'}</div>
+          <div style="color:var(--muted); margin-bottom:10px;">Confidence: ${primary.confidence || 'N/A'}</div>
+      `;
+      
+      if (primary.confidence && typeof primary.confidence === 'number') {
+        const confidencePercent = Math.round(primary.confidence * 100);
+        html += `
+          <div class="confidence-bar">
+            <div class="confidence-fill" style="width: ${confidencePercent}%"></div>
+          </div>
+          <div style="text-align:right; font-size:0.8em; color:var(--muted);">${confidencePercent}%</div>
+        `;
+      }
+      
+      html += `</div>`;
+      
+      // Grad-CAM primary image (if returned)
+      if (analysis.gradcam) {
+        html += `
+          <div style="margin-top:12px">
+            <h4>Grad-CAM (primary)</h4>
+            <div style="display:flex;gap:12px;align-items:center;">
+              <img src="${analysis.gradcam}" alt="Grad-CAM" style="max-width:360px;border-radius:8px;border:1px solid rgba(0,0,0,0.06)"/>
+              <div class="muted small">Overlay for predicted class: <strong>${primary.label}</strong></div>
+            </div>
+          </div>`;
+      }
+      
+      // Per-model gradcams (collapsible)
+      if (analysis.per_model_gradcams) {
+        html += `<div style="margin-top:12px;">
+                   <details>
+                     <summary style="cursor:pointer; font-weight:bold;">Show per-model Grad-CAMs</summary>
+                     <div style="display:flex;flex-wrap:wrap;gap:12px;margin-top:10px;">`;
+        Object.keys(analysis.per_model_gradcams).forEach(m => {
+          const g = analysis.per_model_gradcams[m];
+          if (g) {
+            html += `<div style="width:220px;text-align:center;">
+                       <div style="font-weight:600;margin-bottom:6px;">${m}</div>
+                       <img src="${g}" style="width:100%;border-radius:6px;border:1px solid rgba(0,0,0,0.06)" />
+                     </div>`;
+          } else {
+            html += `<div style="width:220px;text-align:center;">
+                       <div style="font-weight:600;margin-bottom:6px;">${m}</div>
+                       <div class="muted small">Grad-CAM not available for this model</div>
+                     </div>`;
+          }
+        });
+        html += `   </div>
+                   </details>
+                 </div>`;
+      }
+      
+      if (topPredictions.length > 0) {
+        html += `<div style="margin:15px 0;">
+                  <h4>Top Predictions</h4>
+                  <div class="list">`;
+        
+        topPredictions.forEach(pred => {
+          const confidencePercent = typeof pred.confidence === 'number' ? Math.round(pred.confidence * 100) : 0;
+          html += `
+            <div class="prediction-item">
+              <div style="display:flex; justify-content:space-between; margin-bottom:4px;">
+                <span>${pred.label}</span>
+                <span>${confidencePercent}%</span>
+              </div>
+              <div class="confidence-bar">
+                <div class="confidence-fill" style="width: ${confidencePercent}%"></div>
+              </div>
+            </div>
+          `;
+        });
+        
+        html += `</div></div>`;
+      }
+      
+      if (Object.keys(allProbabilities).length > 0) {
+        html += `
+          <details style="margin:15px 0;">
+            <summary style="cursor:pointer; font-weight:bold;">View All Probabilities</summary>
+            <div class="list" style="margin-top:10px;">
+        `;
+        
+        Object.entries(allProbabilities)
+          .sort((a, b) => b[1] - a[1])
+          .forEach(([condition, prob]) => {
+            const confidencePercent = typeof prob === 'number' ? Math.round(prob * 100) : 0;
+            html += `
+              <div class="prediction-item">
+                <div style="display:flex; justify-content:space-between; margin-bottom:4px;">
+                  <span>${condition}</span>
+                  <span>${confidencePercent}%</span>
+                </div>
+                <div class="confidence-bar">
+                  <div class="confidence-fill" style="width: ${confidencePercent}%"></div>
+                </div>
+              </div>
+            `;
+          });
+        
+        html += `</div></details>`;
+      }
+      
+      if (analysis.models_used || analysis.prediction_source) {
+        const statusClass = analysis.prediction_source === 'fallback_mode' ? 'status-error' : 'status-info';
+        html += `<div class="${statusClass} status-message small">
+                  <strong>Analysis Details:</strong><br>
+                  ${analysis.models_used ? `Models: ${analysis.models_used.join(', ')}<br>` : ''}
+                  ${analysis.prediction_source ? `Source: ${analysis.prediction_source}` : ''}
+                </div>`;
+      }
+      
+      if (analysis.notes) {
+        html += `<div class="status-warning status-message">${analysis.notes}</div>`;
+      }
+      
+      resultsEl.innerHTML = html;
+    }
+
+    function renderResults(){
+      const wrap = $id('resultsList');
+      wrap.innerHTML = '';
+      if(!results || results.length === 0){
+        wrap.innerHTML = '<div class="muted small">No analysis results yet. Upload an image to get started.</div>';
+        return;
+      }
+      results.forEach(r=>{
+        const c = document.createElement('div'); 
+        c.className = 'result-card';
+        // Note: We're not showing images in results to save storage space
+        const right = document.createElement('div'); 
+        right.className = 'col';
+        
+        const primary = r.analysis.primary_prediction || r.analysis;
+        const lab = document.createElement('div'); 
+        lab.style.fontWeight = '700'; 
+        lab.textContent = primary.label || 'Unknown';
+        
+        const conf = document.createElement('div'); 
+        conf.className = 'muted small'; 
+        
+        if (primary.confidence) {
+          if (typeof primary.confidence === 'number') {
+            conf.textContent = `Confidence: ${Math.round(primary.confidence * 100)}%`;
+          } else {
+            conf.textContent = `Confidence: ${primary.confidence}`;
+          }
+        }
+        
+        const when = document.createElement('div'); 
+        when.className = 'muted small'; 
+        when.textContent = new Date(r.date).toLocaleString();
+        
+        const who = document.createElement('div'); 
+        who.className = 'muted small'; 
+        who.textContent = `Uploaded by: ${r.uploadedBy || 'guest'}`;
+        
+        right.appendChild(lab); 
+        right.appendChild(conf); 
+        right.appendChild(when); 
+        right.appendChild(who);
+        c.appendChild(right);
+        wrap.appendChild(c);
+      });
+    }
+
+    // Auth handlers
+    function updateHeader(){ 
+      $id('loginBtn').textContent = user ? (user.email + ' — Log out') : 'Log in / Register'; 
+    }
+    
+    $id('loginBtn').addEventListener('click', ()=>{
+      if(user){ 
+        if(confirm('Log out?')){ 
+          user = null; 
+          localStorage.removeItem(KEYS.USER); 
+          updateHeader(); 
+          setRoute('home'); 
+        } 
+      } else { 
+        setRoute('login'); 
+      }
+    });
+
+    // Login form
+    $id('loginSubmit').addEventListener('click', ()=>{
+      const email = ($id('emailInput').value || '').trim();
+      if(!email) return alert('Please enter an email address.');
+      user = { email };
+      save(KEYS.USER, user);
+      updateHeader();
+      setRoute('home');
+    });
+    
+    $id('loginBack').addEventListener('click', ()=> setRoute('home'));
+
+    // Initialize
+    updateResultsCount(); 
+    updateHeader(); 
+    setRoute('home');
+
+    // Check backend status on load
+    window.addEventListener('load', async () => {
+      try {
+        showStatus('Checking backend connection...', 'info');
+        const response = await fetch('http://127.0.0.1:5000/api/status');
+        if (response.ok) {
+          const status = await response.json();
+          const modelStatus = status.base_models_loaded.length > 0 ? 
+            `Loaded ${status.base_models_loaded.length}/${status.base_models_expected.length} models` :
+            '⚠️ NO MODELS LOADED - Using fallback mode';
+          
+          showStatus(`Backend connected. ${modelStatus}`, 
+                    status.base_models_loaded.length > 0 ? 'success' : 'error');
+          console.log('Backend status:', status);
+        } else {
+          showStatus('Backend responded with error. Analysis may not work properly.', 'warning');
+        }
+      } catch (error) {
+        showStatus('⚠️ Backend server is not accessible. Please make sure the Flask server is running on http://127.0.0.1:5000', 'error');
+      }
+    });
+
+  </script>
+</body>
+</html>
